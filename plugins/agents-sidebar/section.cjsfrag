@@ -1,0 +1,588 @@
+/* Browser module factory expression. Bind once; render <AgentsSection ctx={ctx} />. */
+(() => {
+const react = require('react');
+const AGENTS_CSS = `
+/* One vertical scrollport for the expanded menu. Leave the collapsed rail and chat alone. */
+[data-slot="sidebar"] .hHd-Xa_root:has(>[data-local-agents-sidebar]){overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain}
+.hHd-Xa_root:has(>[data-local-agents-sidebar])>*{flex-shrink:0}
+[data-local-agents-sidebar]{flex:none;min-width:0;overflow:visible}
+.hHd-Xa_root>[data-local-agents-sidebar]+.hHd-Xa_regionArea{flex:1 0 auto;min-height:auto;overflow:visible}
+[data-local-agents-sidebar]+.hHd-Xa_regionArea :is(.bhn1Oq_root,.bhn1Oq_listArea,.bhn1Oq_treeBody,.bhn1Oq_list){flex:none;height:auto;max-height:none;min-height:0;overflow:visible}
+[data-local-agents-sidebar]+.hHd-Xa_regionArea .bhn1Oq_list{scrollbar-gutter:auto;margin-right:0;padding-right:var(--dsh-session-list-edge-inset)}
+[data-local-agents-sidebar]+.hHd-Xa_regionArea .bhn1Oq_fade{display:none}
+.dsh-agents-section{margin:4px var(--dsh-sidebar-inline-padding,12px) 6px 0;flex:none;min-width:0;color:var(--dsw-alias-label-primary,inherit);font-size:12px}
+.dsh-agents-heading{display:flex;align-items:center;gap:7px;padding:4px 4px 6px}
+.dsh-agents-heading h2{font-size:14px;font-weight:400;margin:0;color:var(--dsw-alias-label-tertiary,#999)}
+.dsh-agents-list{padding:0;overflow:visible}
+.dsh-agents-directory+.dsh-agents-directory{margin-top:8px}
+.dsh-agents-directory-label{margin:0;padding:2px 4px 5px;font-size:11px;font-weight:500;line-height:16px;color:var(--dsw-alias-label-tertiary,#999);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-agents-section [data-sidebar=menu],.dsh-agent-tree{list-style:none}
+.dsh-agents-section [data-sidebar=menu]{display:flex;flex-direction:column;gap:2px;padding:0;margin:0}
+.dsh-agent-row{box-sizing:border-box;height:3rem;display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:6px;position:relative;min-width:0}
+.dsh-agent-copy{display:block;min-width:0;flex:1}
+.dsh-agent-title,.dsh-agent-detail{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.dsh-agent-title{font-size:12px;line-height:16px}
+.dsh-agent-activity{font-size:11px;color:var(--dsw-alias-label-secondary,#888);height:18px;line-height:16px;margin-top:2px;display:flex;align-items:center;gap:6px}
+.dsh-agent-disclosure{order:1;margin-inline-start:auto}
+@media(hover:hover){.dsh-agent-row:not(:hover):not(:focus-within)>:is(.dsh-agent-merge,.dsh-agent-dismiss){position:absolute;inset-inline-end:0;pointer-events:none}}
+[data-agent-id][data-state=working]>.dsh-agent-row{--agent-tint:rgb(0 155 255 / 20%);background:var(--agent-tint) linear-gradient(100deg,transparent 33%,rgb(58 186 255 / 48%) 50%,transparent 67%) 100% 50% / 220% 100% no-repeat;animation:dsh-agent-shimmer 2.4s ease-in-out infinite alternate}
+[data-agent-id][data-state=working]>.dsh-agent-row[data-selected=true]{--agent-tint:rgb(0 155 255 / 32%)}
+@keyframes dsh-agent-shimmer{from{background-position:100% 50%}to{background-position:0% 50%}}
+@media(prefers-reduced-motion:reduce){[data-agent-id][data-state=working]>.dsh-agent-row{background-image:none}}
+.dsh-agent-tree{margin:0 4px 4px 11px;padding-left:10px}
+.dsh-agent-tree .dsh-agent-tree{margin-left:6px;margin-right:0;margin-bottom:0}
+.dsh-agent-tree .dsh-agent-row{padding:4px 0;gap:8px}
+.dsh-agent-tree .dsh-agent-title{font-size:11px;font-weight:450}
+.dsh-agent-tree .dsh-agent-activity{font-size:10px}
+.dsh-agent-disclosure{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#888);font:inherit;display:flex;align-items:center;justify-content:center;gap:3px;flex:none;min-width:30px;min-height:28px;padding:0 2px;cursor:pointer;border-radius:5px;transition:background .15s}
+.dsh-agent-dismiss{appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:none;width:22px;height:24px;border:0;border-radius:4px;padding:0;background:transparent;color:var(--dsw-alias-label-secondary,#888);cursor:pointer;opacity:0;transition:opacity .12s,background .12s}
+.dsh-agent-row:hover>.dsh-agent-dismiss,.dsh-agent-row:focus-within>.dsh-agent-dismiss{opacity:1}
+.dsh-agent-dismiss:hover{background:var(--dsw-alias-interactive-bg-hover,#8882);color:var(--dsw-alias-label-primary,inherit)}
+@media(hover:none){.dsh-agent-dismiss{opacity:1}}
+.dsh-agent-disclosure:hover{background:var(--dsw-alias-interactive-bg-hover,#88888812)}
+.dsh-agent-disclosure[aria-expanded=true],.dsh-agent-disclosure:active{background:var(--dsw-alias-interactive-bg-hover,#8882)}
+.dsh-agent-count{font-size:9px;line-height:16px;min-width:16px;text-align:center;border-radius:4px;background:#88888812;font-variant-numeric:tabular-nums}
+.dsh-agent-chevron{display:block;width:12px;height:12px;transition:transform .18s ease;transform:rotate(-90deg);opacity:.65}
+.dsh-agent-disclosure:hover .dsh-agent-chevron{opacity:1}
+.dsh-agent-disclosure[aria-expanded=true] .dsh-agent-chevron{transform:rotate(0)}
+.dsh-agent-dots{display:inline-flex;gap:2px;flex:none}
+.dsh-agent-dots i{width:2px;height:2px;border-radius:50%;background:#79a8ff;animation:dsh-agent-dot 1.4s infinite}
+.dsh-agent-dots i:nth-child(2){animation-delay:.2s}.dsh-agent-dots i:nth-child(3){animation-delay:.4s}
+.dsh-agents-section button:focus-visible{outline:2px solid #79a8ff;outline-offset:-2px}
+.dsh-agents-total{font-size:10px;color:var(--dsw-alias-label-tertiary,#999)}
+.dsh-agents-empty{padding:3px 4px 8px;font-size:11px;color:var(--dsw-alias-label-secondary,#888)}
+.dsh-agent-open{appearance:none;font:inherit;color:inherit;background:none;border:0;text-align:left;padding:0;cursor:pointer;border-radius:3px}
+.dsh-agent-row:hover{background:var(--dsw-alias-interactive-bg-hover,#8881)}
+.dsh-agent-row:has(>[data-active=true]){background:var(--sidebar-accent,color-mix(in srgb,currentColor 12%,transparent))}
+.dsh-agent-title{font-weight:400}
+.dsh-agent-open[data-active=true] .dsh-agent-title{font-weight:600}
+.dsh-agent-open:disabled{cursor:default}
+.dsh-agent-merge{appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:none;width:24px;height:26px;border:0;border-radius:5px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;opacity:0;transition:opacity .12s}
+.dsh-agent-row:hover>.dsh-agent-merge,.dsh-agent-row:focus-within>.dsh-agent-merge{opacity:1}
+.dsh-agent-merge:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-state-business-primary,#6196f2)}
+@media(hover:none){.dsh-agent-merge{opacity:1}}
+.dsh-agent-catalog-retry{appearance:none;font:inherit;font-size:10px;color:var(--dsw-alias-label-secondary,#888);background:none;border:0;cursor:pointer;padding:2px 4px 6px 24px;text-align:left}
+.dsh-agent-catalog-retry:hover{text-decoration:underline}
+@keyframes dsh-agent-dot{0%,60%,100%{opacity:.3;transform:translateY(0)}30%{opacity:1;transform:translateY(-2px)}}
+@media(prefers-reduced-motion:reduce){.dsh-agents-section *,.dsh-agents-section *:before,.dsh-agents-section *:after{animation:none!important;transition:none!important}}
+`;
+function agentText(content) {
+	if (typeof content === 'string') return content;
+	return Array.isArray(content) ? content.filter(part => part?.type === 'text').map(part => part.text || '').join(' ') : '';
+}
+function agentHeadline(text, fallback = 'Untitled request') {
+	const clean = String(text || fallback).replace(/\s+/g, ' ').trim();
+	if (clean.length <= 76) return clean;
+	const cut = clean.slice(0, 73).replace(/\s+\S*$/, '');
+	return (cut || clean.slice(0, 73)) + '…';
+}
+function agentToolActivity(call) {
+	let args = {};
+	try { args = JSON.parse(call.arguments || '{}'); } catch {}
+	if (typeof args?.description === 'string' && args.description.trim()) return agentHeadline(args.description, 'Using tools');
+	const name = String(call.name || 'tool').split('.').pop();
+	const labels = { read: 'Reading files', read_image: 'Inspecting an image', grep: 'Searching code', glob: 'Locating files', edit: 'Editing code', write: 'Writing files', bash: 'Running a command', web_search: 'Searching the web', web_fetch: 'Reading a web page', subagent_fork: 'Delegating work', send_message: 'Coordinating subagents', job_output: 'Checking job results', todo_write: 'Updating the plan', ask_user_question: 'Asking for your input' };
+	return labels[name] || 'Using ' + name.replace(/_/g, ' ');
+}
+// Fold only presentation facts; never retain a transcript or consume transient LLM chunks.
+function newDetail() {
+	return {request:'', requestSeq:-1, startedAt:0, finishedAt:0, activity:'', lastTurnEnd:null, pending:new Map()};
+}
+function fold(detail, record) {
+	const event = record?.event, data = event?.data;
+	if (record?.type !== 'event' || !data) return;
+	switch (event.type) {
+		case 'turn/start': detail.startedAt = event.time; detail.finishedAt = 0; detail.lastTurnEnd = null; detail.pending.clear(); break;
+		case 'user/message': {
+			if (data.source?.kind !== 'user') return;
+			const text = agentText(data.content).trim();
+			if (text) { detail.request = text.slice(0, 512); detail.requestSeq = event.seq; }
+			break;
+		}
+		case 'tool/call': detail.pending.set(data.callId, agentToolActivity(data)); break;
+		case 'tool/result': detail.pending.delete(data.message?.toolCallId); break;
+		case 'turn/end': detail.lastTurnEnd = data.reason?.kind; detail.finishedAt = event.time; detail.pending.clear(); break;
+		default: return; // no list rebuild for unrelated durable records
+	}
+	detail.activity = [...detail.pending.values()].at(-1) || '';
+	detail.error = detail.lastTurnEnd === 'error';
+	return true;
+}
+function buildAgentRows(list, statuses, details, eligible, reachable) {
+	const summaries = list.byId;
+	const catalog = id => {
+		const value = list.projectionsBySession[id]?.values?.subagentCatalog ?? summaries[id]?.projectionValues?.subagentCatalog;
+		return Array.isArray(value) ? value.filter(child => typeof child?.id === 'string') : [];
+	};
+	const allChildIds = new Set(), listedChildren = new Map();
+	for (const id of eligible) {
+		const s = summaries[id];
+		if (s?.origin !== 'subagent') continue;
+		allChildIds.add(s.id);
+		if (!listedChildren.has(s.parentId)) listedChildren.set(s.parentId, []);
+		listedChildren.get(s.parentId).push(s.id);
+	}
+	for (const id of eligible) for (const child of catalog(id)) allChildIds.add(child.id);
+	function build(id, entry, parentId, path = new Set()) {
+		if (!eligible.has(id) || path.has(id)) return null;
+		reachable?.add(id);
+		const nextPath = new Set(path); nextPath.add(id);
+		const summary = summaries[id] || {}, status = statuses.get(id), detail = details.get(id) || {};
+		const external = entry?.mode === 'external';
+		const running = !external && (status?.running ?? summary.running) === true;
+		const pending = status?.pendingInteraction;
+		const childrenById = new Map(catalog(id).map(child => [child.id, child]));
+		for (const childId of listedChildren.get(id) || []) if (!childrenById.has(childId)) childrenById.set(childId, {id:childId, mode:'unknown'});
+		const children = external ? [] : [...childrenById.values()].map(child => build(child.id, child, id, nextPath)).filter(Boolean);
+		const workingChildren = children.filter(child => child.active).length;
+		const timing = summary.projectionValues?.subagentTiming || list.projectionsBySession[id]?.values?.subagentTiming;
+		const completed = timing?.lastTurnCompleted === true || detail.lastTurnEnd === 'completed' || detail.lastTurnEnd === 'stop';
+		const state = pending ? 'waiting' : running || workingChildren ? 'working' : detail.error ? 'error' : completed ? 'done' : 'idle';
+		const todos = list.projectionsBySession[id]?.values?.todos || summary.projectionValues?.todos;
+		const task = Array.isArray(todos) ? todos.find(todo => todo.status === 'in_progress')?.content : undefined;
+		const activity = pending ? (pending.kind === 'approval' ? 'Needs your approval' : pending.kind === 'plan-review' ? 'Review the plan' : 'Needs your input') : external ? 'External agent' : running ? detail.activity || task || (detail.openState === 'loading' ? 'Loading live activity…' : 'Thinking') : workingChildren ? 'Waiting for ' + workingChildren + ' subagent' + (workingChildren === 1 ? '' : 's') : detail.error ? 'Stopped with an error' : completed ? 'Done' : 'Idle';
+		const projection = list.projectionsBySession[id];
+		const catalogIssue = !external && !catalog(id).length && (projection?.state === 'error' || projection?.state === 'migration-required') ? projection.state : null;
+		const identity = summary.projectionValues?.subagent || projection?.values?.subagent;
+		const ownChildRequest = parentId && identity && detail.requestSeq > identity.seq ? detail.request : '';
+		const metadata = projection?.values?.sessionListMetadata || summary.projectionValues?.sessionListMetadata;
+		const promptedAt = metadata?.lastPromptAt || 0;
+		const titleText = ownChildRequest || entry?.label || (!parentId ? detail.request : '') || summary.title || summary.displayTitle;
+		return { id, promptedAt, directory: summary.cwd || '', catalogIssue, startedAt: Math.max(detail.startedAt || 0, timing?.active?.since || 0, entry?.createdAt || 0), finishedAt: running ? 0 : detail.finishedAt || 0, lifecycleLoaded: detail.openState === 'error' || (detail.openState === 'open' && (!completed || detail.finishedAt > 0)), title: agentHeadline(titleText, parentId ? 'Subagent' : 'Untitled request'), fullTitle: titleText || '', activity, state, active: !!pending || running || workingChildren > 0, children, external, target: parentId ? { parentSessionId: parentId, childSessionId: id, mode: entry?.mode || 'unknown' } : id, selected: (summary.retainedBy?.mainView || 0) > 0, unread: status?.completionUnread === true };
+	}
+	return list.ids.filter(id => eligible.has(id) && !allChildIds.has(id) && !summaries[id]?.blank).map(id => build(id)).filter(Boolean);
+}
+const AGENT_DISMISSALS_KEY = 'dsh.agents.dismissed.v1';
+function readAgentDismissals() {
+	try {
+		const value = JSON.parse(window.localStorage.getItem(AGENT_DISMISSALS_KEY) || '{}');
+		return new Map(Object.entries(value).filter(([id, time]) => typeof id === 'string' && Number.isFinite(time) && time > 0));
+	} catch { return new Map(); }
+}
+// Merge tombstones, never whole snapshots: two devices may dismiss different agents offline.
+function mergeAgentDismissals(target, entries) {
+	let changed = false;
+	for (const [id, time] of entries) if (typeof id === 'string' && id.length > 0 && Number.isFinite(time) && time > (target.get(id) || 0)) {
+		target.set(id, time); changed = true;
+	}
+	return changed;
+}
+function watchAgentDismissals({ dismissed, changed, ready = () => {}, active = true, fetch: request = window.fetch.bind(window), storage, timers = window, EventSource: Stream = typeof window !== 'undefined' ? window.EventSource : undefined }) {
+	let stopped = false, inflight, retry, stream, pushHealthy = false, dirty = dismissed.size ? 1 : 0, saved = 0;
+	const persist = () => { try { (storage || window.localStorage).setItem(AGENT_DISMISSALS_KEY, JSON.stringify(Object.fromEntries(dismissed))); } catch {} };
+	function refresh() {
+		// A hidden view has no need for reads, but never strand an offline/legacy dismissal upload.
+		if (stopped || (!active && dirty === saved)) return;
+		if (inflight) return inflight.promise;
+		timers.clearTimeout(retry);
+		const version = dirty, upload = version !== saved, controller = new AbortController();
+		const job = { controller, upload, timeout: timers.setTimeout(() => controller.abort(), 15000) };
+		inflight = job;
+		job.promise = (async () => {
+			let succeeded = false;
+			try {
+				const response = await request('/api/agents-sidebar/dismissals', {
+					method: upload ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
+					...(upload ? { headers: { 'Content-Type': 'application/json', 'x-agents-sidebar-request': '1' }, body: JSON.stringify({ dismissed: Object.fromEntries(dismissed) }) } : {})
+				});
+				if (stopped || inflight !== job) return;
+				if (!response.ok) throw new Error('Dismissal sync HTTP ' + response.status);
+				const value = await response.json();
+				if (stopped || inflight !== job) return;
+				if (!value?.dismissed || typeof value.dismissed !== 'object' || Array.isArray(value.dismissed)) throw new Error('Invalid dismissal sync response');
+				if (mergeAgentDismissals(dismissed, Object.entries(value.dismissed))) { persist(); changed(); }
+				saved = version; succeeded = true; if (saved === dirty) ready();
+			} catch (error) {
+				if (!stopped && inflight === job) console.warn('Agents sidebar: dismissal sync will retry', error);
+			} finally {
+				timers.clearTimeout(job.timeout);
+				if (inflight === job) {
+					inflight = undefined;
+					if (!stopped && (dirty !== saved || (active && (!succeeded || !pushHealthy)))) retry = timers.setTimeout(refresh, dirty !== version ? 0 : 5000);
+				}
+			}
+		})();
+		return job.promise;
+	}
+	function healthy() {
+		pushHealthy = true;
+		if (dirty === saved) timers.clearTimeout(retry);
+	}
+	function connect() {
+		if (!Stream) return;
+		try {
+			const source = stream = new Stream('/api/agents-sidebar/dismissals/events');
+			const current = () => !stopped && stream === source;
+			source.onopen = () => { if (current()) healthy(); };
+			source.onmessage = event => {
+				if (!current()) return;
+				try {
+					const value = JSON.parse(event.data);
+					if (!value?.dismissed || typeof value.dismissed !== 'object' || Array.isArray(value.dismissed)) throw new Error('Invalid dismissal push');
+					healthy();
+					// Remote facts must not become dirty writes or echo back to the server.
+					if (mergeAgentDismissals(dismissed, Object.entries(value.dismissed))) { persist(); changed(); }
+					if (saved === dirty) ready();
+				} catch { pushHealthy = false; refresh(); }
+			};
+			source.onerror = () => { if (current()) { pushHealthy = false; refresh(); } };
+		} catch { /* Initial HTTP sync falls back until streaming is available. */ }
+	}
+	if (active) connect();
+	refresh();
+	return {
+		refresh,
+		setActive(next) {
+			if (stopped || next === active) return;
+			active = next;
+			if (active) connect();
+			else {
+				const old = stream; stream = undefined; old?.close(); pushHealthy = false;
+				timers.clearTimeout(retry);
+				// Detach before abort: a late GET/stream callback cannot affect the next view.
+				if (inflight && !inflight.upload) {
+					const job = inflight; inflight = undefined; timers.clearTimeout(job.timeout); job.controller.abort();
+				}
+			}
+			refresh();
+		},
+		merge(entries) { if (!stopped && mergeAgentDismissals(dismissed, entries)) { dirty++; persist(); changed(); refresh(); } },
+		dismiss(id) { this.merge([[id, Date.now()]]); },
+		cleanup() { stopped = true; stream?.close(); timers.clearTimeout(retry); timers.clearTimeout(inflight?.timeout); inflight?.controller.abort(); }
+	};
+}
+function visibleAgentRows(rows, pending) {
+	if (!pending.size) return rows;
+	function visit(row, root) {
+		const since = root ? row.promptedAt : Math.max(row.promptedAt || 0, row.startedAt || 0);
+		if (pending.has(row.id) && (since || 0) <= pending.get(row.id)) return null;
+		return {...row, children:row.children.map(child => visit(child, false)).filter(Boolean)};
+	}
+	return rows.map(row => visit(row, true)).filter(Boolean);
+}
+const AGENT_ENROLLMENT_KEY = 'dsh.agents.prompted.v1';
+function legacyEnrollment() {
+	try {
+		const data = JSON.parse(window.localStorage.getItem(AGENT_ENROLLMENT_KEY));
+		return Object.fromEntries(Object.entries(data?.entries || {}).filter(([, t]) => Number.isSafeInteger(t) && t > 0));
+	} catch { return {}; }
+}
+function watchEligibility(publish) {
+	const path = '/api/agents-sidebar/eligibility';
+	let active = false, stopped = false, job, stream, retry, healthy = false, revision = -1, migrated = false;
+	function consume(value) {
+		if (!Number.isSafeInteger(value?.revision) || !Array.isArray(value.eligibleIds) || value.eligibleIds.some(id => typeof id !== 'string')) throw new Error('Invalid sidebar snapshot');
+		if (value.revision <= revision) return;
+		revision = value.revision; publish(new Set(value.eligibleIds));
+	}
+	function connect() {
+		if (stream || !window.EventSource) return;
+		try {
+			const current = stream = new window.EventSource(path + '/events');
+			current.onmessage = event => {
+				if (stream !== current) return;
+				try { consume(JSON.parse(event.data)); healthy = true; window.clearTimeout(retry); }
+				catch { healthy = false; refresh(); }
+			};
+			current.onerror = () => { if (stream === current) { healthy = false; refresh(); } };
+		} catch { healthy = false; }
+	}
+	async function refresh() {
+		if (!active || stopped || job) return;
+		window.clearTimeout(retry);
+		const controller = job = new AbortController(), timeout = window.setTimeout(() => controller.abort(), 60000);
+		try {
+			const enrolled = migrated ? {} : legacyEnrollment(), upload = Object.keys(enrolled).length > 0;
+			const response = await window.fetch(path, {method:upload ? 'POST' : 'GET', credentials:'same-origin', cache:'no-store', signal:controller.signal,
+				...(upload ? {headers:{'Content-Type':'application/json','x-agents-sidebar-request':'1'}, body:JSON.stringify({enrolled})} : {})});
+			if (!response.ok) throw new Error('Sidebar unavailable');
+			const value = await response.json(); if (job !== controller) return;
+			consume(value); migrated = true; connect();
+		} catch { if (job === controller && revision < 0) publish(null, 'Agent list unavailable · retrying…'); }
+		finally {
+			window.clearTimeout(timeout);
+			if (job === controller) { job = undefined; if (!healthy && active) retry = window.setTimeout(refresh, 5000); }
+		}
+	}
+	function setActive(next) {
+		if (next === active || stopped) return;
+		active = next;
+		if (active) { refresh(); return; }
+		const pending = job; job = undefined; pending?.abort(); stream?.close(); stream = undefined;
+		window.clearTimeout(retry); healthy = false; revision = -1;
+	}
+	return { refresh, setActive, cleanup() { setActive(false); stopped = true; } };
+}
+// Rows, their targets and children are plain presentation data. Compare to the view
+// React already holds rather than retaining another full JSON copy of every title/tree.
+function sameAgentView(a, b) {
+	if (a === b) return true;
+	if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+	const keys = Object.keys(a);
+	return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameAgentView(a[key], b[key]));
+}
+// The mounted sidebar owns this source, not the split panes or any agent Session.
+function watchAgents(ctx, publish, sidebarColumn) {
+	const sessions = ctx.get('sessions'), statuses = ctx.get('uiSession')?.sessionStatus;
+	if (!sessions?.list?.subscribe) throw new Error('Session list is not available');
+	const remote = ctx.remote, workspace = ctx.get('uiWorkspace');
+	const details = new Map(), reads = new Map(), stamps = new Map(), projected = new Map(), failures = new Set(), expanded = new Set();
+	const off = [], snapshotOff = [], emptyStatuses = new Map();
+	const dismissed = readAgentDismissals();
+	let disposed = false, active, timer, lastView, projectionReads = 0, eligible = null, eligibilityHint;
+	let dismissalsReady = false;
+	const pendingDismissals = new Map();
+	const eligibility = watchEligibility((value, hint) => {
+		eligible = value; eligibilityHint = hint;
+		if (value) for (const id of pendingDismissals.keys()) if (!value.has(id)) pendingDismissals.delete(id);
+		schedule();
+	});
+	const dismissalSync = watchAgentDismissals({ dismissed, changed: schedule, ready() { if (active && !dismissalsReady) { dismissalsReady = true; eligibility.setActive(true); } }, active: false });
+	off.push(() => eligibility.cleanup(), () => dismissalSync.cleanup());
+	function schedule() {
+		if (!disposed && active && timer === undefined) timer = window.setTimeout(() => { timer = undefined; guardedSync(); }, 100);
+	}
+	function notify(rows, hint) {
+		if (disposed || !active || (lastView?.hint === hint && sameAgentView(lastView.rows, rows))) return;
+		lastView = {rows, hint}; publish(lastView);
+	}
+	function guardedSync() {
+		try { sync(); } catch (error) { console.warn('Agents sidebar: could not read session list', error); notify([], 'Session list unavailable'); }
+	}
+	function startRead(id, target, stamp, live, observedStamp) {
+		const c = new AbortController();
+		const address = typeof target === 'string' ? {kind:'session', sessionId:id} : {kind:'subagent', ...target};
+		const job = { c, stamp, live }; stamps.delete(id); reads.set(id, job);
+		const current = () => !disposed && !c.signal.aborted && reads.get(id) === job;
+		// For an inactive row fetch a single tail page; never open a client Session.
+		// For a running row subscribe to durable facts only. activate:true would wake a cold Agent.
+		void (async () => {
+			try {
+				const request = {address, maxMessages:48, turnWindow:{minMessages:1, minTurns:2}};
+				let detail = newDetail();
+				if (live) {
+					for await (const frame of remote.session.follow({...request, activate:false}, c.signal)) {
+						if (!current()) return;
+						if (frame.type === 'snapshot') {
+							detail = newDetail(); for (const rec of frame.records) fold(detail, rec);
+						} else if (frame.type !== 'event' || !fold(detail, frame)) continue;
+						detail.stamp = observedStamp; details.set(id, detail); schedule();
+					}
+					if (current()) throw new Error('Activity stream closed');
+				} else {
+					const result = await remote.session.events(request, c.signal);
+					if (!current()) return;
+					if (!result.ok) throw result.error;
+					for (const rec of result.value.records) fold(detail, rec);
+					detail.pending = null; detail.stamp = observedStamp; details.set(id, detail);
+				}
+			} catch {
+				// A missing, denied or disconnected history endpoint must not hide the catalog.
+				if (current()) failures.add(id);
+			} finally { if (current()) {
+				const cached = details.get(id); if (cached) cached.pending = null;
+				reads.delete(id); stamps.set(id, stamp); schedule();
+			} }
+		})();
+	}
+	function cancel(id) {
+		const job = reads.get(id); reads.delete(id); job?.c.abort();
+		// A fresh follow supplies a snapshot. Don't retain an abandoned turn's tool list.
+		if (job?.live) { const detail = details.get(id); if (detail) { detail.pending = null; detail.activity = ''; } }
+	}
+	function probe(id) {
+		if (projected.has(id) || !sessions.refreshProjections || projectionReads >= 3) return;
+		const job = {started: false}; projected.set(id, job); projectionReads++;
+		Promise.resolve().then(() => {
+			if (disposed || !active || projected.get(id) !== job) return;
+			job.started = true; return sessions.refreshProjections(id);
+		}).then(() => { if (projected.get(id) === job) projected.set(id, 'ready'); },
+			() => { if (projected.get(id) === job) projected.set(id, 'failed'); })
+			.finally(() => { projectionReads--; schedule(); });
+	}
+	function sync() {
+		if (disposed || !active) return;
+		const list = sessions.list.getSnapshot(), status = statuses?.getSnapshot() || emptyStatuses;
+		if (!eligible) { notify([], eligibilityHint || 'Loading agents…'); return; }
+		const reachable = new Set(), rows = visibleAgentRows(buildAgentRows(list, status, details, eligible, reachable), pendingDismissals);
+		if (list.phase === 'ready') for (const cache of [details, stamps, projected, failures, expanded]) {
+			for (const id of cache.keys()) if (!reachable.has(id)) cache.delete(id);
+		}
+		const wanted = new Map();
+		function plan(row) {
+			if (row.external) return;
+			const summary = list.byId[row.id], projection = list.projectionsBySession[row.id];
+			const migration = summary?.formatStatus === 'migration-required' || projection?.state === 'migration-required';
+			const running = (status.get(row.id)?.running ?? summary?.running) === true;
+			const timing = projection?.values?.subagentTiming ?? summary?.projectionValues?.subagentTiming;
+			// A live follow already delivers updates. Reopening it for each updatedAt
+			// change floods the host with redundant opening snapshots.
+			const factStamp = JSON.stringify([row.target, running ? null : summary?.updatedAt, timing?.settledMs, row.promptedAt, running]);
+			const live = running, stamp = factStamp;
+			const deferHistory = migration || (summary?.formatStatus !== 'current' && projection?.state !== 'ready');
+			wanted.set(row.id, {target: row.target, stamp, factStamp, live, migration:deferHistory});
+			probe(row.id);
+			if (migration) row.catalogIssue = 'migration-required';
+			else if (failures.has(row.id) || projected.get(row.id) === 'failed') row.catalogIssue ||= 'error';
+		}
+		function visit(row) {
+			plan(row);
+			row.childCount = row.children.length; row.collapsed = !expanded.has(row.id);
+			if (row.collapsed) row.children = [];
+			else row.children.forEach(visit);
+		}
+		rows.forEach(visit);
+		for (const [id, job] of projected) if (job.started === false && !wanted.has(id)) projected.delete(id);
+		for (const [id, job] of reads) {
+			const w = wanted.get(id);
+			if (!w || w.migration || w.stamp !== job.stamp) cancel(id);
+		}
+		let pages = 0;
+		for (const job of reads.values()) if (!job.live) pages++;
+		for (const [id, {target, stamp, factStamp, live, migration}] of wanted) {
+			if (migration || reads.has(id) || stamps.get(id) === stamp || (!live && pages >= 3)) continue;
+			failures.delete(id);
+			if (!live) pages++;
+			startRead(id, target, stamp, live, factStamp);
+		}
+		notify(rows, list.phase === 'pending' ? 'Loading agents…' : 'Prompt in a chat to add it here');
+	}
+	function forgetFailures() {
+		for (const id of failures) stamps.delete(id);
+		failures.clear();
+		for (const [id, result] of projected) if (result === 'failed') projected.delete(id);
+	}
+	function recover() { if (active && !disposed) { forgetFailures(); dismissalSync.refresh(); eligibility.refresh(); schedule(); } }
+	function release(list) { for (const fn of list.splice(0).reverse()) { try { fn?.(); } catch {} } }
+	function onVisibility() {
+		if (disposed) return;
+		// Desktop narrow mode unmounts the portal. A mobile drawer stays wide and
+		// mounted when closed: observe its semantic state, not geometry or scrolling.
+		const drawerClosed = sidebarColumn?.getAttribute('data-shortcut-modal') === 'sidebar' && sidebarColumn.getAttribute('aria-modal') !== 'true';
+		const next = !document.hidden && document.visibilityState !== 'hidden' && !drawerClosed;
+		if (active === next) return;
+		active = next; eligible = null; eligibilityHint = undefined; dismissalsReady = false;
+		eligibility.setActive(false); dismissalSync.setActive(next);
+		release(snapshotOff);
+		if (active) snapshotOff.push(sessions.list.subscribe(schedule), statuses?.subscribe(schedule));
+		if (active) { forgetFailures(); guardedSync(); return; }
+		window.clearTimeout(timer); timer = undefined;
+		for (const id of reads.keys()) cancel(id);
+		// Already-issued shared projection calls have no abort handle. Count them
+		// against the same three slots until they settle; never dispatch queued calls asleep.
+		for (const [id, job] of projected) if (job.started === false) projected.delete(id);
+		if (lastView) { lastView = undefined; publish(null); }
+	}
+	function onStorage(event) {
+		if (disposed) return;
+		if (event.key === AGENT_DISMISSALS_KEY || event.key === null) dismissalSync.merge(readAgentDismissals());
+		schedule();
+	}
+	function cleanup() {
+		if (disposed) return;
+		disposed = true; window.clearTimeout(timer);
+		for (const id of reads.keys()) cancel(id);
+		release(snapshotOff); release(off);
+		lastView = undefined; details.clear(); stamps.clear(); projected.clear(); failures.clear(); expanded.clear();
+	}
+	try {
+		// A transported stream can finish after a reconnect notification. Clear both snapshots
+		// and in-flight observers so the new connection establishes an independent baseline.
+		off.push(ctx.get('connection')?.generation?.subscribe(() => {
+			if (disposed) return;
+			for (const id of reads.keys()) cancel(id);
+			stamps.clear(); failures.clear(); projected.clear(); dismissalSync.refresh(); eligibility.refresh(); schedule();
+		}));
+		for (const [el, event, fn] of [[window,'storage',onStorage], [window,'focus',recover], [window,'online',recover], [document,'visibilitychange',onVisibility]]) {
+			el.addEventListener(event, fn); off.push(() => el.removeEventListener(event, fn));
+		}
+		if (sidebarColumn && window.MutationObserver) {
+			const observer = new window.MutationObserver(onVisibility);
+			observer.observe(sidebarColumn, {attributes:true, attributeFilter:['data-shortcut-modal', 'aria-modal']});
+			off.push(() => observer.disconnect());
+		}
+		onVisibility();
+	} catch (error) { cleanup(); throw error; }
+	return {
+		cleanup,
+		open(target) { workspace?.openSession(target); },
+		toggle(id) {
+			if (!active || disposed) return;
+			if (!expanded.delete(id)) expanded.add(id);
+			guardedSync();
+		},
+		retry(id) { cancel(id); projected.delete(id); stamps.delete(id); failures.delete(id); schedule(); },
+		dismiss(id) { dismissalSync.dismiss(id); pendingDismissals.set(id, dismissed.get(id)); schedule(); }
+	};
+}
+function groupAgentsByDirectory(rows) {
+	const groups = new Map();
+	for (const row of rows) {
+		const raw = row.directory || '';
+		const directory = raw.replace(/\\/g, '/').replace(/\/+$/, '') || (raw.startsWith('/') ? '/' : '');
+		if (!groups.has(directory)) groups.set(directory, { directory, label: directory.split('/').filter(Boolean).at(-1) || (directory ? '/' : 'No directory'), rows: [] });
+		groups.get(directory).rows.push(row);
+	}
+	return [...groups.values()];
+}
+function AgentsSection({ ctx, split }) {
+	const h = react.createElement, source = react.useRef(null), section = react.useRef(null);
+	const [view, publish] = react.useState(null);
+	react.useEffect(() => {
+		// mount.cjsfrag inserts the portal host directly beside the Workspaces region in the sidebar column.
+		const column = section.current?.closest('[data-shortcut-modal="sidebar"]') || section.current?.closest('[data-local-agents-sidebar]')?.parentElement;
+		try { source.current = watchAgents(ctx, publish, column); }
+		catch (error) { console.warn('Agents sidebar unavailable', error); publish({rows:[], hint:'Session list unavailable'}); }
+		return () => { source.current?.cleanup(); source.current = null; };
+	}, [ctx]);
+	return h('section', {ref:section, className:'dsh-agents-section', 'aria-label':'Agents'}, h('style', null, AGENTS_CSS),
+		view ? h(AgentRows, {ctx, split, source, view}) : h('div', {className:'dsh-agents-empty'}, 'Loading agents…'));
+}
+function SidebarMenu({sub = false, ...props}) {
+	const name = sub ? 'menu-sub' : 'menu';
+	return react.createElement('ul', {'data-slot':'sidebar-' + name, 'data-sidebar':name, ...props});
+}
+function SidebarMenuItem({sub = false, ...props}) {
+	const name = sub ? 'menu-sub-item' : 'menu-item';
+	return react.createElement('li', {'data-slot':'sidebar-' + name, 'data-sidebar':name, ...props});
+}
+function SidebarMenuButton({isActive, ...props}) {
+	return react.createElement('button', {'data-slot':'sidebar-menu-button', 'data-sidebar':'menu-button', 'data-active':isActive, type:'button', ...props});
+}
+function AgentRows({ ctx, split, source, view: {rows, hint} }) {
+	const h = react.createElement;
+	const splitState = react.useSyncExternalStore(split.subscribe, split.getSnapshot);
+	const mountedId = react.useSyncExternalStore(ctx.sidebarRight.mounted.subscribe, ctx.sidebarRight.mounted.getSnapshot);
+	const panel = react.useSyncExternalStore(ctx.layout.panelInfo.subscribe, ctx.layout.panelInfo.getSnapshot);
+	const activeId = panel.activePanelId === 'local-agent-split' ? splitState.activeId : mountedId;
+	const openAgent = target => source.current?.open(target);
+	const retryAgents = id => source.current?.retry(id);
+	const dismissAgent = id => source.current?.dismiss(id);
+	function node(agent, root = false) {
+		const hasChildren = agent.childCount > 0, open = agent.collapsed === false;
+		const treeId = 'dsh-agent-tree-' + agent.id;
+		const disclosureLabel = (open ? 'Collapse ' : 'Expand ') + agent.childCount + (agent.childCount === 1 ? ' subagent for ' : ' subagents for ') + agent.title;
+		return h(SidebarMenuItem, { sub: !root, key: agent.id, className: root ? 'dsh-agent-card' : 'dsh-agent-node', 'data-agent-id': agent.id, 'data-state': agent.state },
+			h('div', { className: 'dsh-agent-row', 'data-selected': activeId === agent.id, 'data-open': splitState.panes.some(p => p.id === agent.id) },
+				h(SidebarMenuButton, { isActive: activeId === agent.id, className: 'dsh-agent-copy dsh-agent-open', disabled: agent.external, title: agent.fullTitle, 'aria-current': activeId === agent.id ? 'page' : undefined, onClick: () => split.open(agent) },
+					h('span', { className: 'dsh-agent-title' }, agent.title),
+					h('span', { className: 'dsh-agent-activity', title: agent.activity }, h('span', { className: 'dsh-agent-detail' }, agent.activity))
+				),
+				!agent.external && activeId !== agent.id && !splitState.panes.some(p => p.id === agent.id) && activeId && h('button', {type: 'button', className: 'dsh-agent-merge', title: 'Merge into split view', 'aria-label': 'Merge ' + agent.title + ' into split view', onClick: () => split.merge(agent)}, h('svg', {viewBox: '0 0 16 16', width: 14, height: 14, fill: 'none', 'aria-hidden': true}, h('rect', {x: 1.5, y: 2.5, width: 13, height: 11, rx: 2, stroke: 'currentColor', strokeWidth: 1.3}), h('path', {d: 'M8 3v10', stroke: 'currentColor', strokeWidth: 1.3}))),
+				hasChildren && h('button', { type: 'button', className: 'dsh-agent-disclosure', 'aria-expanded': open, 'aria-controls': treeId, 'aria-label': disclosureLabel, title: disclosureLabel, onClick: () => source.current?.toggle(agent.id) },
+					h('span', { className: 'dsh-agent-count', 'aria-hidden': true }, agent.childCount),
+					h('svg', { className: 'dsh-agent-chevron', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true }, h('path', { d: 'M4 6l4 4 4-4', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }))
+				),
+				h('button', { type: 'button', className: 'dsh-agent-dismiss', 'aria-label': 'Dismiss ' + agent.title + ' from sidebar', title: 'Dismiss from sidebar (does not stop or delete the chat)', onClick: () => dismissAgent(agent.id) }, h('svg', { viewBox: '0 0 16 16', width: 12, height: 12, fill: 'none', 'aria-hidden': true }, h('path', { d: 'M4.5 4.5l7 7m0-7l-7 7', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' })))
+			),
+			hasChildren && h(SidebarMenu, { sub: true, id: treeId, className: 'dsh-agent-tree', 'aria-label': 'Subagents for ' + agent.title, hidden: !open }, open && agent.children.map(child => node(child))),
+			agent.catalogIssue && h('button', { type: 'button', className: 'dsh-agent-catalog-retry', onClick: () => agent.catalogIssue === 'error' ? retryAgents(agent.id) : openAgent(agent.target) }, agent.catalogIssue === 'error' ? 'Subagents unavailable · Retry' : 'Open chat to load subagents')
+		);
+	}
+	return h(react.Fragment, null, splitState.error && h('p', {role: 'alert'}, splitState.error),
+		h('div', { className: 'dsh-agents-heading' }, h('h2', null, 'Agents'), rows.length > 0 && h('span', { className: 'dsh-agents-total' }, rows.length)),
+		rows.length ? h('div', { className: 'dsh-agents-list' }, groupAgentsByDirectory(rows).map(group => h('section', { key: group.directory, className: 'dsh-agents-directory', 'aria-label': group.directory || 'No directory' }, h('h3', { className: 'dsh-agents-directory-label', title: group.directory || 'No directory' }, group.label), h(SidebarMenu, null, group.rows.map(agent => node(agent, true)))))) : h('div', { className: 'dsh-agents-empty' }, hint)
+	);
+}
+return AgentsSection;
+})()

@@ -1,0 +1,40 @@
+const React = require('react');
+const { createPortal } = require('react-dom');
+// rc.1's workspace slot is single-owner. Do not claim it: take the width state
+// from a list slot, and portal into a sibling of the workspace region instead.
+function SidebarMount({wide, ctx, split}) {
+  const anchor = React.useRef(null);
+  const [target, setTarget] = React.useState(null);
+  React.useLayoutEffect(() => {
+    if (!wide) { setTarget(null); return; }
+    const sidebar = anchor.current?.closest('[data-slot="sidebar"]');
+    if (!sidebar) return;
+    const host = document.createElement('div');
+    host.dataset.localAgentsSidebar = '';
+    function attach() {
+      const sidebarSlot = sidebar.querySelector('[data-slot="sidebar.workspaces"]');
+      const region = sidebarSlot?.parentElement;
+      if (!region || !region.parentElement) return;
+      if (region.previousElementSibling !== host) region.before(host);
+    }
+    attach();
+    const observer = new MutationObserver(() => { if (!host.isConnected) attach(); });
+    observer.observe(sidebar, {childList:true, subtree:true});
+    setTarget(host);
+    return () => { observer.disconnect(); host.remove(); };
+  }, [wide]);
+  return React.createElement(React.Fragment, null,
+    React.createElement('span', {hidden:true, ref:anchor}),
+    wide && target && createPortal(React.createElement(AgentsSection, {ctx, split}), target));
+}
+return {
+  inject: ['slots', 'sessions', 'remote', 'remote.session', 'uiSession', 'uiWorkspace', 'conversation', 'connection', 'layout', 'sidebarRight'],
+  apply(ctx) {
+    const split = createAgentSplit(ctx);
+    ctx.slots.inject('main', () => ctx.slots.register({name: 'main', key: 'local-agent-split', children: {'local.agent-split.chat': {kind: 'single', scope: 'session'}}}, props => React.createElement(AgentSplitPanel, {...props, split})));
+    ctx.slots.inject('local.agent-split.chat', () => ctx.slots.register({name: 'local.agent-split.chat'}, AgentSplitChat));
+    ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register(
+      {name:'sidebar.footer.action', id:'local-agents-sidebar', order:1000},
+      ({wide}) => React.createElement(SidebarMount, {wide, ctx, split})));
+  }
+};

@@ -1,0 +1,10 @@
+node_modules/
+.env*
+.dsh/
+.local/
+.artifacts/
+*.log
+*.sqlite*
+*.png
+agents-sidebar-dismissals.json
+agents-sidebar-eligibility.json

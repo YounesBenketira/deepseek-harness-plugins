@@ -1,0 +1,195 @@
+// Shared view-only controller; references are owned by the split surface, never agents.
+function createAgentSplit(ctx, env = globalThis) {
+  const listeners = new Set(), groups = new Set(), idleTimers = new Map();
+  const panel = () => ctx.layout.panelInfo.getSnapshot().activePanelId;
+  let currentGroup, state = {panes: [], activeId: null, sleeping: false, error: ''};
+  const emit = next => { state = {...state, ...next}; for (const fn of listeners) fn(); };
+  const idOf = target => typeof target === 'string' ? target : target.childSessionId;
+  const selected = () => Object.values(ctx.sessions.list.getSnapshot().byId).find(s => s.retainedBy?.mainView > 0);
+  const describe = agent => {
+    const id = agent.id || idOf(agent.target), summary = ctx.sessions.list.getSnapshot().byId[id];
+    return {id, target: agent.target || id, title: agent.fullTitle || agent.title || summary?.title || summary?.displayTitle || 'Agent session', directory: agent.directory || summary?.cwd || ''};
+  };
+  function release(panes) { for (const pane of panes) pane.reference?.release(); }
+  // Only own UI bindings. Never cancel an agent or send/serialize a user's draft.
+  function warm(panes) {
+    if (panes.every(p => p.reference)) return panes;
+    const acquired = [];
+    try { return panes.map(p => {
+      if (p.reference) return p;
+      const live = {...p, reference: ctx.sessions.retain(p.target, {source: 'localAgentsSplit'})};
+      acquired.push(live); return live;
+    }); } catch (error) { release(acquired); throw error; }
+  }
+  function clean(pane) {
+    try {
+      const input = ctx.conversation.input.for(pane.reference.binding.ctx).state.getSnapshot();
+      return input.phase === 'plain' && input.draft === '' && !input.claim &&
+        [input.attachmentIds, input.occurrences, input.queue].every(a => Array.isArray(a) && a.length === 0);
+    } catch { return false; } // Unknown input state must not cost the user a draft or upload.
+  }
+  const displayed = group => currentGroup === group && panel() === 'local-agent-split';
+  const needed = group => displayed(group) && !env.document?.hidden;
+  function park(group) {
+    if (!groups.has(group) || needed(group) || !group.panes.every(p => p.reference && clean(p))) return false;
+    const old = group.panes;
+    group.panes = old.map(({reference, ...descriptor}) => descriptor);
+    if (currentGroup === group) emit({panes: group.panes, sleeping: true});
+    release(old);
+    return true;
+  }
+  function updateParking() {
+    for (const [g, timer] of idleTimers) if (!groups.has(g) || needed(g)) {
+      env.clearTimeout(timer); idleTimers.delete(g);
+    }
+    for (const g of groups) if (!needed(g) && !idleTimers.has(g) && g.panes.some(p => p.reference)) {
+      idleTimers.set(g, env.setTimeout(() => {
+        idleTimers.delete(g);
+        if (!groups.has(g) || needed(g)) return;
+        if (!displayed(g)) { park(g); return; }
+        // Hidden tab, but React still owns the pane subtree. Ask for unmount;
+        // finishSleep releases only after commit and rechecks input + visibility.
+        if (!state.sleeping && g.panes.every(clean)) emit({sleeping: true});
+      }, 60_000));
+    }
+  }
+  const findGroup = id => [...groups].find(group => group.panes.some(pane => pane.id === id));
+  function hide() { currentGroup = undefined; if (state.panes.length || state.error) emit({panes: [], activeId: null, sleeping: false, error: ''}); updateParking(); }
+  function reset() { const panes = [...groups].flatMap(group => group.panes); groups.clear(); hide(); release(panes); }
+  function show(group, id = group.activeId) {
+    try { group.panes = warm(group.panes); } catch (e) { emit({error: 'Could not resume split chat. ' + (e.message || 'Please try again.')}); return; }
+    currentGroup = group; group.activeId = id;
+    emit({panes: group.panes, activeId: id, sleeping: false, error: ''});
+    ctx.layout.selectPanel('local-agent-split'); updateParking();
+  }
+  const targetFor = summary => ctx.sessions.subagentAddress?.(summary.id) || (summary.origin === 'subagent' && summary.parentId ? {parentSessionId: summary.parentId, childSessionId: summary.id, mode: 'unknown'} : summary.id);
+  let leaving = false;
+  function leave(target) {
+    // Explicit close/solo dissolves only this group, not any other saved pair.
+    const group = currentGroup;
+    leaving = true;
+    try {
+      if (target) ctx.uiWorkspace.openSession(target); else ctx.layout.selectPanel(null);
+      if (group) groups.delete(group);
+      hide(); if (group) release(group.panes);
+    } finally { leaving = false; }
+  }
+  const api = {
+    subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    getSnapshot: () => state,
+    selectedId: () => ctx.layout.panelInfo.getSnapshot().activePanelId === 'local-agent-split' ? state.activeId : ctx.sidebarRight.mounted.getSnapshot(),
+    focus(id) { if (currentGroup?.panes.some(p => p.id === id) && state.activeId !== id) { currentGroup.activeId = id; emit({activeId: id}); } },
+    open(agent) {
+      if (agent.external) return;
+      const id = agent.id || idOf(agent.target), group = findGroup(id);
+      if (group) { show(group, id); return; }
+      // Ordinary navigation is not a merge: preserve every saved group exactly
+      // as it is and open an unrelated chat in the normal full-width view.
+      leaving = true;
+      try { ctx.uiWorkspace.openSession(agent.target); hide(); }
+      finally { leaving = false; }
+    },
+    merge(agent) {
+      if (agent.external) return;
+      const id = agent.id || idOf(agent.target);
+      const visible = ctx.layout.panelInfo.getSnapshot().activePanelId === 'local-agent-split' ? currentGroup : undefined;
+      if (visible?.panes.some(p => p.id === id)) { show(visible, id); return; }
+      const current = selected();
+      if (!visible && !current) return;
+      const baseGroup = visible || findGroup(current.id), targetGroup = findGroup(id);
+      const sourceGroups = new Set([baseGroup, targetGroup].filter(Boolean));
+      const base = baseGroup?.panes || [describe({id: current.id, target: targetFor(current)})];
+      const incoming = targetGroup?.panes || [describe(agent)];
+      // A chat belongs to one group. Explicitly merging grouped chats combines
+      // their complete groups atomically, never silently steals one member.
+      const candidates = [...new Map([...base, ...incoming].map(pane => [pane.id, pane])).values()];
+      if (candidates.length < 2) return;
+      if (candidates.length > 3) { emit({error: 'Split view supports up to 3 chats. Close a pane before adding another.'}); return; }
+      try {
+        const group = {panes: warm(candidates), activeId: id};
+        for (const source of sourceGroups) groups.delete(source);
+        groups.add(group); show(group, id);
+      } catch (error) { emit({error: 'Could not open split chat. ' + (error.message || 'Please try again.')}); }
+    },
+    close(id) {
+      const remaining = state.panes.filter(p => p.id !== id), removed = state.panes.filter(p => p.id === id);
+      if (remaining.length <= 1) {
+        const survivor = remaining[0];
+        leave(survivor?.target);
+      } else {
+        currentGroup.panes = remaining;
+        currentGroup.activeId = state.activeId === id ? remaining[0].id : state.activeId;
+        emit({panes: remaining, activeId: currentGroup.activeId, error: ''}); release(removed);
+      }
+    },
+    solo(id) { const pane = state.panes.find(p => p.id === id); if (pane) leave(pane.target); },
+    finishSleep(panes) {
+      if (!state.sleeping || !currentGroup || currentGroup.panes !== panes || !panes.some(p => p.reference)) return;
+      if (!park(currentGroup)) emit({sleeping: false}); // raced a draft or a foreground switch
+    },
+    wake() { if (currentGroup) show(currentGroup); },
+    reset
+  };
+  // Native Workspace rows reveal panel=null. Restore a saved group only when
+  // the selected Session belongs to it; unrelated chats stay single/full-width.
+  function syncNavigation() {
+    if (leaving || panel() !== null || !groups.size) return;
+    const current = selected(), group = current && findGroup(current.id);
+    if (group) show(group, current.id); else if (currentGroup || state.error) hide();
+  }
+  function syncPresence() {
+    if (currentGroup && needed(currentGroup) && state.sleeping) show(currentGroup);
+    else updateParking();
+  }
+  const off = ctx.layout.panelInfo.subscribe(() => { syncNavigation(); syncPresence(); });
+  env.document?.addEventListener('visibilitychange', syncPresence);
+  // Single-chat -> saved-group navigation may leave panel=null unchanged, so
+  // observe main-view retention too. Defer until retain/release has settled.
+  let disposed = false, queued = false;
+  const offList = ctx.sessions.list.subscribe?.(() => {
+    if (queued || disposed || !groups.size || panel() !== null) return;
+    queued = true;
+    Promise.resolve().then(() => { queued = false; if (!disposed) syncNavigation(); });
+  });
+  ctx.effect(() => () => { disposed = true; off(); offList?.(); env.document?.removeEventListener('visibilitychange', syncPresence); reset(); });
+  return api;
+}
+const SPLIT_CSS = `
+.dsh-agent-split{display:flex;width:100%;height:100%;min-width:0;min-height:0;overflow:auto;background:var(--dsw-alias-background-primary);color:var(--dsw-alias-label-primary)}
+.dsh-agent-pane{display:flex;flex-direction:column;flex:1 0 360px;min-width:0;min-height:0;height:100%;overflow:hidden;border-right:1px solid var(--dsw-alias-interactive-bg-hover);position:relative}
+.dsh-agent-pane:last-child{border-right:0}
+.dsh-agent-pane-header{display:flex;align-items:center;gap:8px;padding:12px 14px;min-height:62px;box-sizing:border-box;border-bottom:1px solid var(--dsw-alias-interactive-bg-hover);border-top:2px solid transparent;background:var(--dsw-alias-background-primary)}
+.dsh-agent-pane[data-active=true]>.dsh-agent-pane-header{border-top-color:var(--dsw-alias-state-business-primary,#6196f2);background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-agent-pane-heading{min-width:0;flex:1}.dsh-agent-pane-heading h2{font-family:inherit;font-weight:600;font-size:13px;line-height:1.4;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-agent-pane-heading p{font-size:10px;color:var(--dsw-alias-label-secondary);margin:3px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-agent-pane-header button{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary);width:28px;height:28px;cursor:pointer;border-radius:6px;font-size:16px;flex:none}
+.dsh-agent-pane-header button:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.dsh-agent-pane-header button:focus-visible{outline:2px solid var(--dsw-alias-state-business-primary,#6196f2)}
+.dsh-agent-pane-body{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow:hidden}
+@media(max-width:767px){.dsh-agent-split{flex-direction:column;overflow:auto}.dsh-agent-pane{flex:1 0 480px;width:100%;height:70dvh;border-right:0;border-bottom:1px solid var(--dsw-alias-interactive-bg-hover)}}
+`;
+// Factory-local components are React component types: never recreate them per update.
+function AgentSplitViews(props) { return props.renderSlot('conversation.session', {view: 'chat'}); }
+const AGENT_SPLIT_CONTENT_SLOTS = {views: AgentSplitViews};
+function AgentSplitChat(props) {
+  const loading = props.useSession(s => s.openState === 'loading');
+  const blankIdle = props.useSession(s => s.blank && !s.running);
+  const active = props.useConversation(s => s.activeTargets.size > 0);
+  const hero = blankIdle && !active;
+  return props.renderFactorySlot('conversation.content', {variant: 'embedded', phase: loading ? 'settling' : hero ? 'hero' : 'active', hero}, {slots: AGENT_SPLIT_CONTENT_SLOTS});
+}
+function AgentSplitPanel({split, SessionProvider, renderSlot}) {
+  const state = React.useSyncExternalStore(split.subscribe, split.getSnapshot);
+  React.useLayoutEffect(() => { if (state.sleeping) split.finishSleep(state.panes); }, [split, state.sleeping, state.panes]);
+  if (state.sleeping) return React.createElement('button', {type: 'button', onClick: split.wake}, state.error || 'Resume split chats');
+  // Composer mount autofocus must not override the member the user selected
+  // when restoring a group. Only deliberate pointer/keyboard input changes it.
+  return React.createElement('div', {className: 'dsh-agent-split', 'aria-label': 'Split agent chats'},
+    React.createElement('style', null, SPLIT_CSS),
+    state.panes.map(pane => React.createElement('section', {key: pane.id, className: 'dsh-agent-pane', 'data-pane-agent': pane.id, 'data-active': state.activeId === pane.id, 'aria-label': pane.title, onPointerDown: () => split.focus(pane.id), onKeyDownCapture: () => split.focus(pane.id), onKeyUp: event => { if (event.key === 'Tab') split.focus(pane.id); }},
+      React.createElement('header', {className: 'dsh-agent-pane-header'},
+        React.createElement('div', {className: 'dsh-agent-pane-heading'}, React.createElement('h2', {title: pane.title}, pane.title), React.createElement('p', {title: pane.directory}, pane.directory || 'Agent session')),
+        React.createElement('button', {type: 'button', title: 'Show only this chat', 'aria-label': 'Show only ' + pane.title, onClick: () => split.solo(pane.id)}, '⤢'),
+        React.createElement('button', {type: 'button', title: 'Close pane (chat keeps running)', 'aria-label': 'Close pane for ' + pane.title, onClick: () => split.close(pane.id)}, '×')),
+      React.createElement('div', {className: 'dsh-agent-pane-body'}, React.createElement(SessionProvider, {session: pane.reference}, renderSlot('local.agent-split.chat', {}))))));
+}

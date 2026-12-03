@@ -1,0 +1,17 @@
+{
+  "name": "@local/dsh-agents-sidebar",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Live Agents navigation for the superagent web sidebar",
+  "exports": { ".": "./index.js", "./client": "./client.js" },
+  "scripts": { "build": "node build.mjs", "test": "node --test dismissals-host.test.js dismissals-client.test.mjs observers-client.test.mjs split-client.test.mjs" },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "inject": ["@deepseek-ai/dsh-client-ui-sidebar", "@deepseek-ai/dsh-client-ui-workspace", "@deepseek-ai/dsh-api-session-controller", "@deepseek-ai/dsh-client-ui-layout", "@deepseek-ai/dsh-client-ui-sidebar-right", "@deepseek-ai/dsh-client-ui-conversation"]
+    }
+  }
+}
